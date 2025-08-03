@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Sentient World Map (Firebase Edition)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    html, body, #map { height: 100%; margin: 0; padding: 0; }
+    #custom-logo-control {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 12px #1112;
+      padding: 7px 9px 5px 9px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      margin: 9px 0 0 9px;
+    }
+    #custom-logo-control img {
+      width: 72px;
+      height: 72px;
+      border-radius: 12px;
+      object-fit: contain;
+      margin: 0;
+      display: block;
+    }
+    .avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid #fff;
+      background: #fff;
+      box-shadow: 0 0 16px 4px #FFD70080;
+      display: block;
+      margin: 0 auto;
+    }
+    .popup-content { font-family: Inter, Arial, sans-serif; text-align:center; }
+    .role-badge { display:inline-block; padding:2px 10px; border-radius:9px; font-weight:700; margin:0 2px; font-size:14px;}
+    .gold { background:#FFD700; color:#181818; }
+    .green { background:#3AFF91; color:#181818; }
+    .purple { background:#A259FF; color:#fff; }
+    .azure { background:#007fff; color:#fff; }
+    .bluegreen { background:#20cfcf; color:#222; }
+    .member-gray { background: #e0e0e0; color: #333; }
+    /* Modal styles */
+    .modal-bg {
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(0,0,0,0.18); display: flex; align-items: center; justify-content: center; z-index: 1000;
+    }
+    .modal {
+      background: #fff;
+      color: #222;
+      padding: 30px 26px 22px 26px;
+      border-radius: 22px;
+      box-shadow: 0 4px 32px 2px #18181828;
+      font-family: Inter, Arial, sans-serif;
+      max-width: 400px;
+      width: 100%;
+      max-height: 98vh;
+      overflow-y: auto;
+      box-sizing: border-box;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .modal label { margin-top: 6px; font-weight: 600; color: #222;}
+    .modal input, .modal select, .modal textarea {
+      width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid #bbb; margin-bottom: 4px; font-size: 15px; background: #fafafd; color: #181818;
+      box-sizing: border-box;
+    }
+    .modal textarea { resize: none; }
+    .modal .modal-btns { text-align: right; margin-top: 10px;}
+    .modal .modal-btns button { padding: 8px 20px; border-radius: 7px; border: none; font-weight: 700; font-size: 16px;}
+    .modal .modal-btns .save { background: #785fff; color: #fff; margin-right: 10px;}
+    .modal .modal-btns .cancel { background: #eee; color: #333;}
+    @media (max-width: 600px) {
+      .modal { max-width: 98vw; padding: 14px 2vw 12px 2vw; }
+      #custom-logo-control img { width: 48px; height: 48px; }
+    }
+    body { background: #ededed; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="modal-bg" class="modal-bg" style="display:none;">
+    <form class="modal" id="modal-form" autocomplete="off">
+      <div style="font-size:18px; font-weight:800; margin-bottom:4px;">Add your pin</div>
+      <label for="twitter">Twitter handle</label>
+      <input id="twitter" name="twitter" type="text" placeholder="@yourhandle" maxlength="25" required pattern="^@[\w_]{1,20}$">
+      <label for="role">Role</label>
+      <select id="role" name="role" required onchange="onRoleChange()">
+        <option>Team Member</option>
+        <option>Moderator</option>
+        <option>Sentient AGI</option>
+        <option>Advanced AGI</option>
+        <option>Early AGI</option>
+        <option>Member</option>
+      </select>
+      <div id="track-group">
+        <label for="track">Track</label>
+        <select id="track" name="track">
+          <option>Builder</option>
+          <option>Educator</option>
+          <option>Helper</option>
+          <option>Artist</option>
+        </select>
+      </div>
+      <div id="mod-role-group" style="display:none;">
+        <label for="modRole">Moderator Role</label>
+        <select id="modRole" name="modRole">
+          <option>Artist Content Manager</option>
+          <option>Builder Content Manager</option>
+          <option>Educator Content Manager</option>
+          <option>Helper Content Manager</option>
+        </select>
+      </div>
+      <label for="thought">Your thought / note (optional)</label>
+      <textarea id="thought" name="thought" rows="2" maxlength="120" placeholder="Why you love Sentient?"></textarea>
+      <div class="modal-btns">
+        <button type="submit" class="save">Save</button>
+        <button type="button" class="cancel" onclick="closeModal()">Cancel</button>
+      </div>
+      <input type="hidden" id="lat" name="lat">
+      <input type="hidden" id="lng" name="lng">
+    </form>
+  </div>
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    // 1. Initialize Firebase
+    const firebaseConfig = {
+      apiKey: "AIzaSyD585rF5YP1P22S3cTMas4JjtIsp_MJFgM",
+      authDomain: "sentient-c3c82.firebaseapp.com",
+      databaseURL: "https://sentient-c3c82-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "sentient-c3c82",
+      storageBucket: "sentient-c3c82.firebasestorage.app",
+      messagingSenderId: "184732112808",
+      appId: "1:184732112808:web:233d66854007f1d1c72f9d",
+      measurementId: "G-Q60P6TZLQJ"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    // 2. Map role color helpers (optional for styling)
+    function getRoleBadge(role) {
+      if (role === "Team Member") return "azure";
+      if (role === "Moderator") return "bluegreen";
+      if (role === "Sentient AGI") return "gold";
+      if (role === "Advanced AGI") return "green";
+      if (role === "Early AGI") return "purple";
+      return "member-gray";
+    }
+
+    // 3. Leaflet map setup
+    const map = L.map('map', {
+      worldCopyJump: true,
+      minZoom: 2,
+      maxZoom: 8,
+      zoomControl: false
+    }).setView([27, 80], 4);
+
+    // Logo control
+    const LogoControl = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd: function(map) {
+        const container = L.DomUtil.create('div', '');
+        container.id = "custom-logo-control";
+        container.innerHTML = '<img src="logo.png" alt="Logo">';
+        container.onclick = function(e) { e.stopPropagation(); };
+        return container;
+      }
+    });
+    map.addControl(new LogoControl());
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 18,
+      attribution: '© OpenStreetMap contributors © CARTO'
+    }).addTo(map);
+
+    let markerLayer = L.layerGroup().addTo(map);
+    let pins = {};
+
+    // 4. Load all pins from Firebase
+    db.ref('pins').on('value', function(snapshot) {
+      pins = snapshot.val() || {};
+      renderPins();
+    });
+
+    // 5. Render pins on map
+    function renderPins() {
+      markerLayer.clearLayers();
+      Object.entries(pins).forEach(([key, pin]) => {
+        // Avatar with color border by role
+        let color = "#e0e0e0";
+        if (pin.role === "Team Member") color = "#007fff";
+        if (pin.role === "Moderator") color = "#20cfcf"; // blue-green!
+        if (pin.role === "Sentient AGI") color = "#FFD700";
+        if (pin.role === "Advanced AGI") color = "#3AFF91";
+        if (pin.role === "Early AGI") color = "#A259FF";
+
+        const avatarDiv = document.createElement('div');
+        avatarDiv.className = 'avatar';
+        avatarDiv.style.border = "3px solid " + color;
+        avatarDiv.style.boxShadow = color !== "#e0e0e0" ? "0 0 16px 4px " + color + "66" : "none";
+
+        const img = document.createElement('img');
+        img.src = `https://unavatar.io/twitter/${pin.twitter.replace("@","")}`;
+        img.className = 'avatar';
+        img.style.border = "none";
+        avatarDiv.appendChild(img);
+
+        const customIcon = L.divIcon({
+          className: '',
+          html: avatarDiv.outerHTML,
+          iconSize: [54, 54],
+          iconAnchor: [27, 42],
+          popupAnchor: [0, -38]
+        });
+
+        // Prepare popup
+        let badge = getRoleBadge(pin.role);
+        let popupHtml = `
+          <div class="popup-content">
+            <img src="https://unavatar.io/twitter/${pin.twitter.replace("@","")}" class="avatar" style="margin-bottom:8px;border:3px solid ${color};"><br>
+            <div style="font-weight:800;margin-bottom:3px;">${pin.twitter}</div>
+            <span class="role-badge ${badge}">${pin.role}</span>
+            ${pin.track ? `<span class="role-badge" style="background:#2222;color:#fff;">${pin.track}</span>` : ""}
+            ${pin.modRole ? `<span class="role-badge bluegreen">${pin.modRole}</span>` : ""}
+            <div style="margin-top:8px;min-height:20px;color:#a2a1d8;">${pin.thought ? "💡 " + pin.thought : ""}</div>
+          </div>
+        `;
+        L.marker([pin.lat, pin.lng], { icon: customIcon })
+          .addTo(markerLayer)
+          .bindPopup(popupHtml);
+      });
+    }
+
+    // 6. Modal logic
+    let modalLatLng = null;
+    map.on('click', function(e) {
+      modalLatLng = e.latlng;
+      openModal();
+    });
+
+    function onRoleChange() {
+      const role = document.getElementById("role").value;
+      document.getElementById("track-group").style.display =
+        (role === "Sentient AGI" || role === "Advanced AGI" || role === "Early AGI") ? "" : "none";
+      document.getElementById("mod-role-group").style.display =
+        (role === "Moderator") ? "" : "none";
+    }
+
+    function openModal() {
+      document.getElementById("twitter").value = "";
+      document.getElementById("role").value = "Team Member";
+      document.getElementById("track").value = "Builder";
+      document.getElementById("modRole").value = "Artist Content Manager";
+      document.getElementById("thought").value = "";
+      document.getElementById("modal-bg").style.display = "flex";
+      document.getElementById("lat").value = modalLatLng.lat;
+      document.getElementById("lng").value = modalLatLng.lng;
+      onRoleChange();
+      setTimeout(() => document.getElementById("twitter").focus(), 120);
+    }
+
+    function closeModal() {
+      document.getElementById("modal-bg").style.display = "none";
+    }
+
+    document.getElementById("modal-form").onsubmit = function(e) {
+      e.preventDefault();
+      const twitter = this.twitter.value.trim();
+      const role = this.role.value;
+      let track = "";
+      let modRole = "";
+      if (role === "Moderator") {
+        modRole = this.modRole.value;
+      } else if (role !== "Team Member" && role !== "Member") {
+        track = this.track.value;
+      }
+      const thought = this.thought.value.trim();
+      const lat = parseFloat(this.lat.value);
+      const lng = parseFloat(this.lng.value);
+
+      if (!twitter.startsWith("@")) {
+        alert("Twitter must start with @");
+        return;
+      }
+      // Prevent duplicate twitter
+      if (Object.values(pins).find(p => p.twitter && p.twitter.toLowerCase() === twitter.toLowerCase())) {
+        alert("This Twitter is already used!");
+        return;
+      }
+      const newPin = { twitter, role, track, modRole, thought, lat, lng };
+      db.ref('pins').push(newPin, function(error) {
+        if (error) alert("Failed to save pin: " + error.message);
+        else closeModal();
+      });
+    };
+  </script>
+</body>
+</html>
